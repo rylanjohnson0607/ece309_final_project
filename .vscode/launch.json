@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug final-project tests (WSL)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build-wsl/test_final",
+      "args": [],
+      "cwd": "${workspaceFolder}/build-wsl",
+      "MIMode": "gdb",
+      "environment": [
+        {
+          "name": "ASAN_OPTIONS",
+          "value": "detect_leaks=0"
+        }
+      ],
+      "preLaunchTask": "Build WSL"
+    }
+  ]
+}

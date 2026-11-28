@@ -1,0 +1,18 @@
+{
+  "cmake.configureOnOpen": false,
+  "cmake.buildDirectory": "${workspaceFolder}/build-wsl",
+  "cmake.generator": "Unix Makefiles",
+  "cmake.configureSettings": {
+    "USE_P2_REFERENCE": true,
+    "USE_P3_REFERENCE": true,
+    "MH_SANITIZE": true,
+    "MH_WERROR": true,
+    "CMAKE_EXPORT_COMPILE_COMMANDS": true
+  },
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/build-wsl/compile_commands.json",
+  "C_Cpp.default.includePath": [
+    "${workspaceFolder}/reference/p2/include",
+    "${workspaceFolder}/reference/p3/include",
+    "${workspaceFolder}/include"
+  ]
+}

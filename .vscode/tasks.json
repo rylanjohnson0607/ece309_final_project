@@ -1,0 +1,75 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Configure WSL",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "-S",
+        ".",
+        "-B",
+        "build-wsl",
+        "-G",
+        "Unix Makefiles",
+        "-DUSE_P2_REFERENCE=ON",
+        "-DUSE_P3_REFERENCE=ON",
+        "-DMH_SANITIZE=ON",
+        "-DMH_WERROR=ON",
+        "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Build WSL",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "build-wsl",
+        "--parallel"
+      ],
+      "dependsOn": "Configure WSL",
+      "problemMatcher": [
+        "$gcc"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "Run P2/P3 regression tests",
+      "type": "process",
+      "command": "ctest",
+      "args": [
+        "--output-on-failure",
+        "-R",
+        "^(p2_regression|p3_tool_loop)$"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/build-wsl"
+      },
+      "dependsOn": "Build WSL",
+      "problemMatcher": [],
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "Run all tests",
+      "type": "process",
+      "command": "ctest",
+      "args": [
+        "--output-on-failure"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/build-wsl"
+      },
+      "dependsOn": "Build WSL",
+      "problemMatcher": [],
+      "group": "test"
+    }
+  ]
+}
