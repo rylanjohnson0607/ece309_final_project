@@ -1,38 +1,102 @@
 // src/skills/dep_graph.cpp — YOU IMPLEMENT. Spec §6.2.
 
 #include "skills/dep_graph.h"
+#include <algorithm>
+#include <functional>
+#include <queue>
+#include <unordered_set>
 
 bool DepGraph::add_node(const std::string& name) {
-    // TODO
-    (void)name;
-    return false;
+
+    return requires_.emplace(name, std::vector<std::string>{}).second;
 }
 
 bool DepGraph::add_edge(const std::string& from, const std::string& to) {
-    // TODO
-    (void)from;
-    (void)to;
-    return false;
+    auto it = requires_.find(from);
+
+    if (it == requires_.end())
+    {
+        return false;
+    }
+
+    auto& requirements = it->second;
+
+    if (std::find(requirements.begin(), requirements.end(), to) != requirements.end())
+    {
+        return false;
+    }
+
+    requirements.push_back(to);
+    required_by_[to].push_back(from);
+
+    return true;
 }
 
 bool DepGraph::has_node(const std::string& name) const {
-    // TODO
-    (void)name;
-    return false;
+    return requires_.find(name) != requires_.end();
 }
 
 std::size_t DepGraph::node_count() const noexcept {
-    // TODO
-    return 0;
+    return requires_.size();
 }
 
 const std::vector<std::string>& DepGraph::requirements(const std::string& name) const {
-    // TODO: return the stored list; for an unknown name return a reference
-    // to an empty vector that outlives the call (e.g. a function-local
-    // static const).
-    (void)name;
     static const std::vector<std::string> kNone;
-    return kNone;
+    auto it = requires_.find(name);
+
+    if (it == requires_.end())
+    {
+        return kNone;
+    }
+
+    return it->second;
+}
+
+bool DepGraph::dfs(const std::string& node,std::unordered_map<std::string, Color>& colors,std::vector<std::string>& path,std::vector<std::string>& order,std::string* error) const
+{
+    colors[node] = Color::Gray;
+    path.push_back(node);
+
+    for (const std::string& requirement : requirements(node))
+    {
+        if (!has_node(requirement))
+        {
+            *error = "missing: " + requirement + " (required by " + node + ")";
+            return false;
+        }
+
+        auto colorEntry = colors.find(requirement);
+        Color color = Color::White;
+
+        if (colorEntry != colors.end())
+        {
+            color = colorEntry->second;
+        }
+
+        if (color == Color::Gray)
+        {
+            *error = "cycle: ";
+            auto cycleStart = std::find(path.begin(), path.end(), requirement);
+
+            for (auto it = cycleStart; it != path.end(); ++it)
+            {
+                *error += *it + " -> ";
+            }
+
+            *error += requirement;
+            return false;
+        }
+
+        if (color == Color::White && !dfs(requirement, colors, path, order, error))
+        {
+            return false;
+        }
+    }
+
+    path.pop_back();
+    colors[node] = Color::Black;
+    order.push_back(node);
+    return true;
 }
 
 bool DepGraph::order_from(const std::string& root, std::vector<std::string>* out,
@@ -51,22 +115,66 @@ bool DepGraph::order_from(const std::string& root, std::vector<std::string>* out
     //  * Order of checks for each edge: missing node, then gray (cycle),
     //    then white (visit). Black: skip, that is not a cycle.
     //  * Separators are exactly " -> " (space, dash, greater-than, space).
-    (void)root;
-    (void)out;
-    *error = "not implemented";
-    return false;
+    if (!has_node(root))
+    {
+        *error = "unknown: " + root;
+        return false;
+    }
+
+    std::unordered_map<std::string, Color> colors;
+    std::vector<std::string> path;
+    std::vector<std::string> order;
+
+    if (!dfs(root, colors, path, order, error))
+    {
+        return false;
+    }
+
+    *out = order;
+    return true;
 }
 
 std::vector<std::string> DepGraph::dependents(const std::string& name) const {
-    // TODO: BFS over the reversed edges.
-    // Clues:
-    //  * Mark `name` itself as seen before you start, so a cycle can't add
-    //    it to the result.
-    //  * The order is by (distance, name). Easiest: sort each BFS level
-    //    alphabetically before appending it. Sorting the whole result by
-    //    name alone loses the nearest-first order.
-    //  * std::queue<std::pair<std::string, int>> (node, distance) works, or
-    //    process one level (a vector) at a time.
-    (void)name;
-    return {};
+    std::vector<std::string> result;
+    std::unordered_set<std::string> seen;
+    std::queue<std::string> pending;
+
+    seen.insert(name);
+    pending.push(name);
+
+    while (!pending.empty())
+    {
+        const std::size_t levelSize = pending.size();
+        std::vector<std::string> nextLevel;
+
+        for (std::size_t i = 0; i < levelSize; i++)
+        {
+            std::string skill = pending.front();
+            pending.pop();
+
+            auto it = required_by_.find(skill);
+
+            if (it == required_by_.end())
+            {
+                continue;
+            }
+
+            for (const std::string& dependent : it->second)
+            {
+                if (seen.insert(dependent).second)
+                {
+                    pending.push(dependent);
+                    nextLevel.push_back(dependent);
+                }
+            }
+        }
+
+        std::sort(nextLevel.begin(), nextLevel.end());
+        for (const std::string& d : nextLevel)
+        {
+            result.push_back(d);
+        }
+    }
+
+    return result;
 }

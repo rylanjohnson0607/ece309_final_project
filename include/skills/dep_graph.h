@@ -78,4 +78,18 @@ private:
     //            std::vector<std::string>& path, std::vector<std::string>* out,
     //            std::string* error) const;
     // (or write it as a free function in an anonymous namespace in the .cpp).
-};
+
+    enum class Color
+    {
+        White,
+        Gray,
+        Black
+    };
+
+    //helper for order_from
+    bool dfs(const std::string& node,
+            std::unordered_map<std::string, Color>& colors,
+            std::vector<std::string>& path,
+            std::vector<std::string>& order,
+            std::string* error) const;
+    };
