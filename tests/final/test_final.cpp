@@ -43,6 +43,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <iostream>
 
 // =========================================================================
 // Memory — 4 examples
@@ -192,5 +193,483 @@ TEST(index_ranking_and_ties) {
 // =========================================================================
 // Your tests (at least 12 more). Spec §8 lists what they must cover.
 // =========================================================================
+
+TEST(heap_empty_top_and_pop_throw)
+{
+    MinHeap<int> heap;
+
+    CHECK_THROWS(heap.top(), std::out_of_range); //top and pop should both throw on an empty heap
+    CHECK_THROWS(heap.pop(), std::out_of_range);
+}
+
+TEST(heap_top_k_zero_returns_empty)
+{
+    const std::vector<int> items{5, 1, 9};
+
+    CHECK_EQ(top_k(items, 0).empty(), true); //k is 0 so the result should be empty
+}
+
+TEST(heap_top_k_returns_all_when_k_exceeds_size)
+{
+    const std::vector<int> items{5, 1, 9};
+
+    CHECK_EQ(top_k(items, 5), (std::vector<int>{9, 5, 1})); //should return all 3 numbers biggest first
+}
+
+TEST(heap_top_k_matches_full_sort)
+{
+    std::srand(309); //constant seed
+    std::vector<int> items(100000); //100k items
+
+    for (int& item : items)
+    {
+        item = std::rand(); //randomize data
+    }
+
+    std::vector<int> sorted = items;
+
+    const auto heapStart = std::chrono::steady_clock::now();
+
+    const std::vector<int> actual = top_k(items, 10); // top_k, k = 10 with nested timer
+
+    const auto heapEnd = std::chrono::steady_clock::now();
+
+    const auto sortStart = std::chrono::steady_clock::now();
+
+    std::sort(sorted.begin(), sorted.end(), std::greater<int>()); // std::sort with nested timer
+
+    const auto sortEnd = std::chrono::steady_clock::now();
+
+
+    sorted.resize(10); //only keep the 10 largest after timing the sort
+    CHECK_EQ(actual, sorted); //check match
+
+    const std::chrono::duration<double, std::milli> heapTime = heapEnd - heapStart;
+    const std::chrono::duration<double, std::milli> sortTime = sortEnd - sortStart;
+
+    std::cout << "top_k (k = 10): " << heapTime.count() << " ms\n";
+    std::cout << "std::sort: " << sortTime.count() << " ms\n";
+}
+
+TEST(lru_put_updates_existing_key_without_eviction)
+{
+    LruCache<std::string, int> cache(2); //size 2 lru
+    cache.put("a", 1);
+    cache.put("b", 2);
+
+    cache.put("a", 10); //should change a from lru to mru and not change eviction count
+
+    CHECK_EQ(cache.keys_mru_to_lru(), (std::vector<std::string>{"a", "b"})); //checking order
+    CHECK_EQ(cache.stats().evictions, std::size_t{0}); //updating a should not evict b
+
+    const int* value = cache.get("a"); //check value is preserved
+    REQUIRE(value != nullptr);
+    CHECK_EQ(*value, 10);
+}
+
+TEST(lru_zero_capacity_stays_empty)
+{
+    LruCache<std::string, int> cache(0);
+    cache.put("a", 1); //a should not get stored
+
+    CHECK_EQ(cache.size(), std::size_t{0});
+    CHECK_EQ(cache.get("a"), nullptr);
+    CHECK_EQ(cache.stats().misses, std::size_t{1}); //getting a still counts as a miss
+    CHECK_EQ(cache.stats().evictions, std::size_t{0});
+}
+
+TEST(lru_one_capacity_evicts_old_entry)
+{
+    LruCache<std::string, int> cache(1);
+    cache.put("a", 1);
+    cache.put("b", 2); //b takes the only spot
+
+    CHECK_EQ(cache.keys_mru_to_lru(), (std::vector<std::string>{"b"}));
+    CHECK_EQ(cache.get("a"), nullptr);
+
+    const int* value = cache.get("b");
+    REQUIRE(value != nullptr);
+    CHECK_EQ(*value, 2);
+
+    CHECK_EQ(cache.stats().hits, std::size_t{1}); //one hit, one miss and one eviction
+    CHECK_EQ(cache.stats().misses, std::size_t{1});
+    CHECK_EQ(cache.stats().evictions, std::size_t{1});
+}
+
+TEST(lru_erase_head_middle_and_tail)
+{
+    LruCache<std::string, int> cache(4);
+    cache.put("a", 1);
+    cache.put("b", 2);
+    cache.put("c", 3);
+    cache.put("d", 4);
+
+    CHECK_EQ(cache.erase("d"), true); //erase head
+    CHECK_EQ(cache.keys_mru_to_lru(), (std::vector<std::string>{"c", "b", "a"}));
+
+    CHECK_EQ(cache.erase("b"), true); //erase middle node
+    CHECK_EQ(cache.keys_mru_to_lru(), (std::vector<std::string>{"c", "a"}));
+
+    CHECK_EQ(cache.erase("a"), true); //erasing tail
+    CHECK_EQ(cache.keys_mru_to_lru(), (std::vector<std::string>{"c"}));
+
+    CHECK_EQ(cache.contains("c"), true); //c should be the only key left
+    CHECK_EQ(cache.contains("d"), false);
+    CHECK_EQ(cache.contains("b"), false);
+    CHECK_EQ(cache.contains("a"), false);
+
+    CHECK_EQ(cache.stats().evictions, std::size_t{0}); //erase should not count as an eviction
+}
+
+TEST(bst_remove_root_with_one_child)
+{
+    MemoryIndex tree;
+    REQUIRE(tree.insert(MemoryRecord{50, "root"}));
+    REQUIRE(tree.insert(MemoryRecord{30, "child"}));
+
+    CHECK_EQ(tree.remove(50), true); //30 should become the new root
+
+    CHECK_EQ(tree.find(50), nullptr);
+    CHECK_EQ(tree.find(30) != nullptr, true);
+    CHECK_EQ(tree.size(), std::size_t{1});
+    CHECK_EQ(tree.height(), std::size_t{1});
+}
+
+TEST(bst_remove_nonroot_with_one_child)
+{
+    MemoryIndex tree;
+    REQUIRE(tree.insert(MemoryRecord{50, "root"}));
+    REQUIRE(tree.insert(MemoryRecord{30, "parent"}));
+    REQUIRE(tree.insert(MemoryRecord{40, "child"}));
+
+    CHECK_EQ(tree.remove(30), true); //40 should take 30's spot under 50
+
+    CHECK_EQ(tree.find(30), nullptr);
+    CHECK_EQ(tree.find(50) != nullptr, true);
+    CHECK_EQ(tree.find(40) != nullptr, true);
+    CHECK_EQ(tree.size(), std::size_t{2}); 
+    CHECK_EQ(tree.height(), std::size_t{2});
+}
+
+TEST(bst_remove_leaf)
+{
+    MemoryIndex tree;
+    REQUIRE(tree.insert(MemoryRecord{50, "root"}));
+    REQUIRE(tree.insert(MemoryRecord{30, "left leaf"}));
+    REQUIRE(tree.insert(MemoryRecord{70, "right leaf"}));
+
+    CHECK_EQ(tree.remove(30), true); //only remove the left leaf
+
+    CHECK_EQ(tree.find(30), nullptr);
+    CHECK_EQ(tree.find(50) != nullptr, true);
+    CHECK_EQ(tree.find(70) != nullptr, true);
+    CHECK_EQ(tree.size(), std::size_t{2});
+}
+
+TEST(bst_rejects_duplicate_id)
+{
+    MemoryIndex tree;
+    REQUIRE(tree.insert(MemoryRecord{50, "original"}));
+
+    CHECK_EQ(tree.insert(MemoryRecord{50, "duplicate"}), false); //same id should get rejected
+    CHECK_EQ(tree.size(), std::size_t{1});
+
+    const MemoryRecord* record = tree.find(50);
+    REQUIRE(record != nullptr);
+    CHECK_EQ(record->text, std::string("original")); //original text should stay the same
+}
+
+TEST(bst_in_order_ids_are_sorted)
+{
+    MemoryIndex tree;
+
+    for (std::uint64_t id : {50, 70, 30, 60, 40})
+    {
+        REQUIRE(tree.insert(MemoryRecord{id, "record"}));
+    }
+
+    std::vector<std::uint64_t> ids;
+
+    tree.for_each_in_order([&ids](const MemoryRecord& record)
+    {
+        ids.push_back(record.id);
+    });
+
+    CHECK_EQ(ids.size(), std::size_t{5}); //should visit all 5 records
+
+    for (std::size_t i = 1; i < ids.size(); ++i)
+    {
+        CHECK_EQ(ids[i - 1] < ids[i], true); // starting at second term check previous term is stictly less not equal due to no duplicates
+    }
+}
+
+TEST(bst_height_matches_hand_drawn_tree)
+{
+    MemoryIndex tree;
+    REQUIRE(tree.insert(MemoryRecord{50, "root"}));
+    REQUIRE(tree.insert(MemoryRecord{30, "left child"}));
+    REQUIRE(tree.insert(MemoryRecord{70, "right child"}));
+    REQUIRE(tree.insert(MemoryRecord{20, "left leaf"}));
+
+    /*      50
+           /  \
+         30    70
+        /
+       20
+    
+    Longest path: 50 -> 30 -> 20
+    Height: 3 nodes */
+    CHECK_EQ(tree.height(), std::size_t{3}); //count nodes on the longest path
+}
+
+TEST(bst_height_ordered_vs_shuffled)
+{
+    MemoryIndex orderedTree;
+    MemoryIndex shuffledTree;
+    std::vector<std::uint64_t> ids;
+
+    for (std::uint64_t id = 1; id <= 1000; ++id) //creating in order records
+    {
+        ids.push_back(id);
+        REQUIRE(orderedTree.insert(MemoryRecord{id, "record"}));
+    }
+
+    std::srand(309);
+
+    for (std::size_t remaining = ids.size(); remaining > 1; --remaining) //shuffling for loop
+    {
+        const std::size_t randomIndex = static_cast<std::size_t>(std::rand()) % remaining;
+        std::swap(ids[remaining - 1], ids[randomIndex]);
+    }
+
+    for (std::uint64_t id : ids)
+    {
+        REQUIRE(shuffledTree.insert(MemoryRecord{id, "record"}));
+    }
+
+    const std::size_t orderedHeight = orderedTree.height();
+    const std::size_t shuffledHeight = shuffledTree.height();
+
+    CHECK_EQ(orderedHeight, std::size_t{1000}); //ordered inserts make a chain
+
+    std::cout << "BST height with ordered IDs: " << orderedHeight << '\n';
+    std::cout << "BST height with shuffled IDs: " << shuffledHeight << '\n';
+}
+
+TEST(ctx_protected_items_survive_when_over_budget)
+{
+    const std::vector<ContextItem> items{
+        {Role::System, 10, false},    // 0: Keep because system messages are protected.
+        {Role::Tool, 10, true},       // 1: Keep because pinned messages are protected.
+        {Role::Assistant, 10, false}, // 2: Drop because it has no protection.
+        {Role::Tool, 10, false}       // 3: Keep because it is the most recent message.
+    };
+
+    const ContextPlan plan = select_context(items, 20, 1); //budget is 20 and the last message is protected
+
+    CHECK_EQ(plan.keep, (std::vector<std::size_t>{0, 1, 3}));
+
+    CHECK_EQ(plan.total_tokens, std::size_t{30});
+
+    // 30 still exceeds 20, and every remaining message is protected.
+    CHECK_EQ(plan.over_budget, true);
+}
+
+TEST(pol_allowlist_requires_exact_program_match)
+{
+    AllowlistPolicy policy({"git"});
+    CommandRequest req;
+
+    req.program = "git";
+    CHECK_EQ(policy.evaluate(req).kind, Decision::Kind::Allow);
+
+    req.program = "git-extra"; //a partial match should still get denied
+    CHECK_EQ(policy.evaluate(req).kind, Decision::Kind::Deny);
+}
+
+TEST(pol_argument_pattern_blocks_matching_command)
+{
+    ArgumentPatternPolicy policy({"git st", ""});
+    CommandRequest req;
+    req.program = "git";
+
+    req.args = {"status"}; //git status contains git st
+    CHECK_EQ(policy.evaluate(req).kind, Decision::Kind::Deny);
+
+    req.args = {"log"}; //the empty pattern should be ignored
+    CHECK_EQ(policy.evaluate(req).kind, Decision::Kind::Allow);
+}
+
+TEST(pol_confirm_asks_only_for_listed_programs)
+{
+    ConfirmPolicy policy({"git"});
+    CommandRequest req;
+
+    req.program = "git"; //git is on the confirmation list
+    CHECK_EQ(policy.evaluate(req).kind, Decision::Kind::Ask);
+
+    req.program = "ls"; //ls should be allowed without asking
+    CHECK_EQ(policy.evaluate(req).kind, Decision::Kind::Allow);
+}
+
+TEST(pol_nested_chain_preserves_leaf_decision)
+{
+    auto inner = std::make_unique<PolicyChain>();
+    REQUIRE(inner->add(std::make_unique<FixedPolicy>(Decision::Kind::Deny, "inner_deny")));
+
+    PolicyChain outer;
+    REQUIRE(outer.add(std::make_unique<FixedPolicy>(Decision::Kind::Allow, "outer_allow")));
+    REQUIRE(outer.add(std::move(inner))); //add the inner chain as a policy
+
+    CommandRequest req;
+    req.program = "git";
+
+    const Decision decision = outer.evaluate(req);
+
+    CHECK_EQ(decision.kind, Decision::Kind::Deny);
+    CHECK_EQ(decision.policy, std::string("inner_deny")); //the deny should still be from inner_deny
+}
+
+TEST(graph_chain_loads_requirements_first)
+{
+    DepGraph graph;
+    REQUIRE(graph.add_node("a"));
+    REQUIRE(graph.add_node("b"));
+    REQUIRE(graph.add_node("c"));
+
+    REQUIRE(graph.add_edge("a", "b"));
+    REQUIRE(graph.add_edge("b", "c"));
+
+    std::vector<std::string> order;
+    std::string error;
+
+    REQUIRE(graph.order_from("a", &order, &error));
+    CHECK_EQ(order, (std::vector<std::string>{"c", "b", "a"})); //c loads first and a loads last
+}
+
+TEST(graph_self_loop_reports_cycle)
+{
+    DepGraph graph;
+    REQUIRE(graph.add_node("a"));
+    REQUIRE(graph.add_edge("a", "a")); //a requires itself
+
+    std::vector<std::string> order;
+    std::string error;
+
+    CHECK_EQ(graph.order_from("a", &order, &error), false);
+    CHECK_EQ(error, std::string("cycle: a -> a"));
+}
+
+TEST(graph_three_node_cycle_reports_exact_message)
+{
+    DepGraph graph;
+    REQUIRE(graph.add_node("a"));
+    REQUIRE(graph.add_node("b"));
+    REQUIRE(graph.add_node("c"));
+
+    REQUIRE(graph.add_edge("a", "b"));
+    REQUIRE(graph.add_edge("b", "c"));
+    REQUIRE(graph.add_edge("c", "a")); //this edge closes the cycle
+
+    std::vector<std::string> order;
+    std::string error;
+
+    CHECK_EQ(graph.order_from("a", &order, &error), false);
+    CHECK_EQ(error, std::string("cycle: a -> b -> c -> a"));
+}
+
+TEST(graph_missing_requirement_reports_exact_message)
+{
+    DepGraph graph;
+    REQUIRE(graph.add_node("a"));
+    REQUIRE(graph.add_node("b"));
+
+    REQUIRE(graph.add_edge("a", "b"));
+    REQUIRE(graph.add_edge("b", "gone")); //gone was never added as a node
+
+    std::vector<std::string> order;
+    std::string error;
+
+    CHECK_EQ(graph.order_from("a", &order, &error), false);
+    CHECK_EQ(error, std::string("missing: gone (required by b)"));
+}
+
+TEST(graph_dependents_orders_by_distance_then_name)
+{
+    DepGraph graph;
+    REQUIRE(graph.add_node("a"));
+    REQUIRE(graph.add_node("b"));
+    REQUIRE(graph.add_node("c"));
+    REQUIRE(graph.add_node("aa"));
+
+    REQUIRE(graph.add_edge("c", "a")); //add c first to check alphabetical order
+    REQUIRE(graph.add_edge("b", "a"));
+    REQUIRE(graph.add_edge("aa", "b"));
+
+    CHECK_EQ(graph.dependents("a"), (std::vector<std::string>{"b", "c", "aa"})); //aa goes last because it is farther away
+}
+
+TEST(index_postings_include_each_document_once)
+{
+    SkillIndex index;
+    index.add(0, "heap heap heap"); //repeat heap in the same document
+    index.add(1, "heap cache");
+
+    const std::vector<std::size_t>* postings = index.postings("heap");
+
+    REQUIRE(postings != nullptr);
+    CHECK_EQ(*postings, (std::vector<std::size_t>{0, 1})); //doc 0 should only show up once
+}
+
+TEST(index_benchmark_against_linear_search)
+{
+    const std::vector<std::string> topics{
+        "heap", "cache", "graph", "tree", "queue", "sort", "table", "format"
+    };
+
+    const std::vector<std::string> queries{
+        "heap cache", "graph", "tree queue", "table format", "missing"
+    };
+
+    std::srand(309); //constant seed
+
+    for (std::size_t docCount : {100, 1000, 5000})
+    {
+        SkillIndex index;
+        std::vector<std::string> docs;
+
+        // Generate the documents and build the index before timing.
+        for (std::size_t id = 0; id < docCount; ++id)
+        {
+            const std::size_t firstIndex = static_cast<std::size_t>(std::rand()) % topics.size();
+            const std::size_t secondIndex = static_cast<std::size_t>(std::rand()) % topics.size();
+
+            docs.push_back("skill guide " + topics[firstIndex] + " " + topics[secondIndex]);
+            index.add(id, docs.back());
+        }
+
+        std::chrono::duration<double, std::micro> indexTime{0};
+        std::chrono::duration<double, std::micro> linearTime{0};
+
+        for (const std::string& query : queries)
+        {
+            const auto indexStart = std::chrono::steady_clock::now();
+            const auto indexedResults = index.search(query, 10);
+            const auto indexEnd = std::chrono::steady_clock::now();
+            indexTime += indexEnd - indexStart;
+
+            const auto linearStart = std::chrono::steady_clock::now();
+            const auto linearResults = linear_search(docs, query, 10);
+            const auto linearEnd = std::chrono::steady_clock::now();
+            linearTime += linearEnd - linearStart;
+
+            CHECK_EQ(indexedResults, linearResults); //check match after timing
+        }
+
+        std::cout << docCount << " documents (average per query)\n";
+        std::cout << "  search: " << indexTime.count() / queries.size() << " us\n";
+        std::cout << "  linear_search: " << linearTime.count() / queries.size() << " us\n";
+    }
+}
 
 int main(int argc, char** argv) { return mt::run_all(argc, argv); }
