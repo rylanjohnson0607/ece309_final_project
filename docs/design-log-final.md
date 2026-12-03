@@ -59,9 +59,9 @@ Sequential IDs make the tree degenerate because they are inserted from beginning
 We need to use three colors because a node can be in progress on the current path, or visited and already finished. The three colors allow the program to only detect a cycle if an edge leads back to an unfinished node on the current path, causing an actual requirement loop.
 
       A  
-    /    \\  
+    /  \  
   B     C  
-    \\    /  
+   \   /  
      D
 
 Two color traversal   
